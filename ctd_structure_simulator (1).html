@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CTD Structure Simulator (Offline)</title>
+  <style>
+    :root{--bg:#f7fafc;--card:#ffffff;--muted:#6b7280;--accent:#0f4c81;--ok:#059669;--warn:#d97706;--danger:#dc2626}
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial}
+    body{background:var(--bg);color:#0f172a;padding:18px}
+    .wrap{max-width:1100px;margin:0 auto}
+    header{display:flex;gap:12px;align-items:center;margin-bottom:16px}
+    h1{margin:0;font-size:18px}
+    .card{background:var(--card);box-shadow:0 8px 20px rgba(2,6,23,0.06);border-radius:10px;padding:12px}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    select,input[type=text],button,textarea{padding:8px;border-radius:8px;border:1px solid #e6eef6;font-size:13px}
+    button{background:var(--accent);color:white;border:none;cursor:pointer}
+    button.secondary{background:#eef2ff;color:#0f172a}
+    .grid{display:grid;grid-template-columns:1fr 460px;gap:12px}
+    .area{height:640px;overflow:auto}
+    .file-drop{min-height:220px;border:2px dashed #e6eef6;border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:8px;align-items:stretch}
+    .file-list{font-size:13px;border-radius:6px;padding:8px;background:#fbfdff;border:1px solid #eef2ff}
+    ul.tree{list-style:none;padding-left:18px}
+    ul.tree li{margin:6px 0}
+    .node{display:flex;align-items:center;gap:8px}
+    .badge{font-size:12px;padding:4px 6px;border-radius:999px;background:#f1f5f9;color:var(--muted)}
+    .status{font-size:12px;padding:4px 8px;border-radius:6px}
+    .status.pending{background:#fffbeb;color:var(--warn);border:1px solid rgba(217,119,6,0.12)}
+    .status.ok{background:#ecfdf5;color:var(--ok);border:1px solid rgba(5,150,105,0.12)}
+    .status.miss{background:#fff1f2;color:var(--danger);border:1px solid rgba(220,38,38,0.08)}
+    .footer-actions{display:flex;gap:8px;align-items:center;margin-top:8px}
+    pre{white-space:pre-wrap;background:#0b1220;color:#f8fafc;padding:10px;border-radius:8px;overflow:auto}
+    .hint{font-size:13px;color:var(--muted)}
+    .small{font-size:13px}
+    .split{display:flex;gap:8px}
+    .tree-container{padding:10px;background:#fff;border-radius:8px;border:1px solid #eef2ff}
+    .controls .pill{background:#eef2ff;padding:6px 8px;border-radius:999px}
+    .match-opts{display:flex;gap:6px;flex-wrap:wrap}
+    .notice{padding:8px;border-radius:8px;background:#fffbeb;color:var(--warn)}
+    .download-link{display:inline-block;padding:6px 10px;border-radius:6px;background:#f1f5f9;color:var(--muted);text-decoration:none}
+    /* RTL adjustments */
+    body[dir="rtl"]{direction:rtl}
+    header small{color:var(--muted)}
+  </style>
+</head>
+<body dir="ltr">
+  <div class="wrap">
+    <header>
+      <div style="flex:1">
+        <h1>CTD Structure Simulator — Offline</h1>
+        <small id="subtitle">Select region, add file names, and preview the recommended folder tree. Works fully offline.</small>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <label class="small">Language:</label>
+        <select id="langSelect">
+          <option value="en">English</option>
+          <option value="ar">Arabic (العربية)</option>
+        </select>
+      </div>
+    </header>
+
+    <div class="card controls">
+      <div class="split">
+        <div class="pill">Region:</div>
+        <select id="regionSelect">
+          <option value="ICH">ICH (Base)</option>
+          <option value="EU">European Union (eCTD)</option>
+          <option value="WHO">WHO</option>
+          <option value="GCC">GCC / SFDA-like</option>
+        </select>
+
+        <div class="pill">Auto-assign:</div>
+        <label class="small"><input type="checkbox" id="autoAssign" checked /> Try to auto-match filenames</label>
+
+        <div style="flex:1"></div>
+        <button id="generateFix">Generate Fix List</button>
+        <button id="exportZip" class="secondary">Export ZIP (HTML + folders)</button>
+        <button id="exportJson" class="secondary">Export Tree (JSON)</button>
+      </div>
+    </div>
+
+    <div style="height:12px"></div>
+
+    <div class="grid">
+      <div class="area card">
+        <h3>1) Add / Paste / Drag files</h3>
+        <div class="file-drop" id="dropZone">
+          <div class="hint" id="hintBox">Drag files from your device or paste a list of filenames (one per line) below.</div>
+          <textarea id="pasteArea" placeholder="Or paste a list of filenames here (e.g.: module3_analytical_validation.pdf)" rows="6"></textarea>
+          <div class="footer-actions">
+            <button id="parseList">Import list</button>
+            <button id="clearList" class="secondary">Clear</button>
+            <div style="flex:1"></div>
+            <span class="hint">You may also drag real files into the box to capture their names.</span>
+          </div>
+
+          <div style="margin-top:6px">
+            <div class="small">Detected files:</div>
+            <div id="fileList" class="file-list"></div>
+          </div>
+        </div>
+
+        <div style="height:12px"></div>
+
+        <h3>2) Matching rules</h3>
+        <div class="card small">
+          <div class="match-opts">
+            <label><input type="checkbox" id="matchSectionCodes" checked /> Match section codes (e.g., M3, 3.2.P)</label>
+            <label><input type="checkbox" id="matchKeywords" checked /> Match keywords ("stability","validation","method")</label>
+            <label><input type="checkbox" id="caseInsensitive" checked /> Case-insensitive</label>
+          </div>
+          <div style="margin-top:8px" class="hint">Click any folder in the tree to assign or unassign files manually.</div>
+        </div>
+
+      </div>
+
+      <div class="area card">
+        <h3>3) Suggested folder tree (click to inspect/assign)</h3>
+        <div class="tree-container" id="treeContainer">
+          <!-- Tree will render here -->
+        </div>
+
+        <div style="height:8px"></div>
+        <div id="summary" class="card small"></div>
+
+        <div style="height:8px"></div>
+        <div id="fixOutput"></div>
+
+      </div>
+    </div>
+
+    <div style="height:12px"></div>
+    <div class="card small">
+      <strong>Quick notes:</strong>
+      <ul>
+        <li>Designed to run locally — nothing is uploaded.</li>
+        <li>This is an automated tool to speed preparation — final manual review is required before submission.</li>
+      </ul>
+    </div>
+
+  </div>
+
+<script>
+// ------------------------
+// CTD Structure Simulator v2
+// English-first, with Arabic option
+// Exports ZIP server-side via helper (created separately). Here we create a zip client-side containing the HTML and folder placeholders
+// ------------------------
+
+const regionTemplates = {
+  ICH: {
+    name: 'ICH (Base)',
+    tree: [
+      {id:'M1', title:'Module 1 - Administrative (region-specific)', children:[
+        {id:'M1.1', title:'Cover letter'},
+        {id:'M1.2', title:'Application form'},
+        {id:'M1.3', title:'Labeling and Packaging'}
+      ]},
+      {id:'M2', title:'Module 2 - CTD Summaries', children:[
+        {id:'M2.1', title:'Quality Overall Summary'},
+        {id:'M2.3', title:'Clinical Overview'}
+      ]},
+      {id:'M3', title:'Module 3 - Quality (Pharmaceutical)', children:[
+        {id:'M3.1', title:'Drug Substance'},
+        {id:'M3.2', title:'Drug Product'},
+        {id:'M3.3', title:'Analytical validation and methods'}
+      ]},
+      {id:'M4', title:'Module 4 - Nonclinical Study Reports'},
+      {id:'M5', title:'Module 5 - Clinical Study Reports'}
+    ]
+  },
+  EU: {
+    name: 'European Union (eCTD)',
+    tree: [
+      {id:'M1', title:'Module 1 - Regional Administrative', children:[
+        {id:'M1.0', title:'Cover Letter'},
+        {id:'M1.2', title:'Application form (EU-specific)'},
+        {id:'M1.6', title:'Product Information (SmPC, Labelling, PIL)'}
+      ]},
+      {id:'M2', title:'Module 2 - Summaries', children:[
+        {id:'M2.Q', title:'Quality Overall Summary (QOS)'}
+      ]},
+      {id:'M3', title:'Module 3 - Quality', children:[
+        {id:'M3.2', title:'Drug Product - Manufacture & Controls'},
+        {id:'M3.2.P', title:'Pharmaceutical development'},
+        {id:'M3.2.S', title:'Substance information'}
+      ]},
+      {id:'M4', title:'Module 4 - Nonclinical'},
+      {id:'M5', title:'Module 5 - Clinical'}
+    ]
+  },
+  WHO: {
+    name: 'WHO',
+    tree: [
+      {id:'M1', title:'Module 1 - Administrative (WHO)'} ,
+      {id:'M3', title:'Module 3 - Quality (WHO-specific)', children:[
+        {id:'WHO.M3.2', title:'Quality - Manufacturing'}
+      ]},
+      {id:'M4', title:'Module 4 - Nonclinical'},
+      {id:'M5', title:'Module 5 - Clinical'}
+    ]
+  },
+  GCC: {
+    name: 'GCC / SFDA-like',
+    tree: [
+      {id:'M1', title:'Module 1 - Administrative (GCC)', children:[{id:'M1.app', title:'Application form (GCC)'}]},
+      {id:'M3', title:'Module 3 - Quality', children:[{id:'M3.anal', title:'Analytical reports'}]},
+      {id:'M4', title:'Module 4 - Nonclinical'},
+      {id:'M5', title:'Module 5 - Clinical'}
+    ]
+  }
+}
+
+// State
+let state = { region: 'ICH', files: [], tree: null, lang: 'en' }
+
+// Helpers (same functionality as before, kept robust)
+function renderFileList(){
+  const el = document.getElementById('fileList');
+  if(state.files.length===0){ el.innerHTML = `<div class="hint">${t('noFiles')}</div>`; return }
+  el.innerHTML = '';
+  state.files.forEach((f,idx)=>{
+    const d = document.createElement('div');
+    d.style.display='flex'; d.style.justifyContent='space-between'; d.style.alignItems='center'; d.style.padding='6px 0';
+    const left = document.createElement('div'); left.textContent = f.name;
+    const right = document.createElement('div');
+    const assign = document.createElement('button'); assign.textContent = f.assignedTo? t('assigned') : t('assign'); assign.style.marginLeft='8px'; assign.onclick=()=>openAssignPopup(idx);
+    const del = document.createElement('button'); del.textContent='×'; del.className='secondary'; del.onclick=()=>{state.files.splice(idx,1); renderFileList(); renderTree();}
+    right.appendChild(assign); right.appendChild(del);
+    d.appendChild(left); d.appendChild(right);
+    el.appendChild(d);
+  })
+}
+
+function openAssignPopup(fileIdx){
+  const file = state.files[fileIdx];
+  const nodeId = prompt(t('enterNodeId'), file.assignedTo||'');
+  if(nodeId===null) return; // cancel
+  file.assignedTo = nodeId.trim() || null;
+  renderFileList(); renderTree();
+}
+
+function buildTreeForRegion(region){
+  const tpl = regionTemplates[region];
+  const clone = JSON.parse(JSON.stringify(tpl.tree));
+  function walk(nodes){ nodes.forEach(n=>{ n.assignedFiles = []; n.status = 'pending'; if(n.children) walk(n.children); }) }
+  walk(clone);
+  return {meta: {region: tpl.name}, nodes: clone}
+}
+
+function renderTree(){
+  const container = document.getElementById('treeContainer'); container.innerHTML='';
+  if(!state.tree) state.tree = buildTreeForRegion(state.region);
+  function makeList(nodes, ul){
+    nodes.forEach(n=>{
+      const li = document.createElement('li');
+      const row = document.createElement('div'); row.className='node';
+      const title = document.createElement('div'); title.style.flex='1'; title.innerHTML = `<strong>${n.id || ''}</strong> — ${n.title}`;
+      const status = document.createElement('div');
+      if(n.assignedFiles && n.assignedFiles.length>0){ n.status='ok' } else { n.status='miss' }
+      const stspan = document.createElement('span'); stspan.className = 'status '+(n.status==='ok'?'ok':'miss'); stspan.textContent = n.status==='ok'?t('present'):t('missing');
+      const assignBtn = document.createElement('button'); assignBtn.textContent=t('assignToNode'); assignBtn.style.marginRight='6px'; assignBtn.onclick=()=>manualAssignToNode(n.id);
+      row.appendChild(title); row.appendChild(stspan); row.appendChild(assignBtn);
+      li.appendChild(row);
+      ul.appendChild(li);
+      if(n.children){ const sub = document.createElement('ul'); sub.className='tree'; li.appendChild(sub); makeList(n.children, sub); }
+    })
+  }
+  const root = document.createElement('ul'); root.className='tree';
+  makeList(state.tree.nodes, root);
+  container.appendChild(root);
+  renderSummary();
+}
+
+function manualAssignToNode(nodeId){
+  const files = state.files.map((f,idx)=>`${idx+1}. ${f.name}${f.assignedTo? '('+t('assignedTo')+' '+f.assignedTo+')':''}`).join('\n');
+  const pick = prompt(t('chooseFilePrompt')+'\n'+files,'1');
+  if(!pick) return;
+  const idx = parseInt(pick)-1; if(isNaN(idx) || !state.files[idx]) { alert(t('invalidChoice')); return }
+  state.files[idx].assignedTo = nodeId;
+  applyAssignmentsToTree(); renderFileList(); renderTree();
+}
+
+function applyAssignmentsToTree(){
+  function walkClear(nodes){ nodes.forEach(n=>{ n.assignedFiles = []; if(n.children) walkClear(n.children); }) }
+  walkClear(state.tree.nodes);
+  state.files.forEach(f=>{ if(f.assignedTo){ const node = findNodeById(state.tree.nodes, f.assignedTo); if(node) node.assignedFiles.push(f.name); } })
+}
+
+function findNodeById(nodes, id){ for(const n of nodes){ if(n.id===id) return n; if(n.children){ const r=findNodeById(n.children,id); if(r) return r } } return null }
+
+function summarizeTree(){ const summary = {totalNodes:0,assigned:0,missing:0}; function walk(nodes){ nodes.forEach(n=>{ summary.totalNodes++; if(n.assignedFiles && n.assignedFiles.length>0) summary.assigned++; else summary.missing++; if(n.children) walk(n.children); }) } walk(state.tree.nodes); return summary }
+
+function renderSummary(){ const el = document.getElementById('summary'); const s = summarizeTree(); el.innerHTML = `<div class="small">${t('nodes')}: ${s.totalNodes} — ${t('assigned')}: ${s.assigned} — ${t('missing')}: ${s.missing}</div>` }
+
+function parsePastedList(){ const raw = document.getElementById('pasteArea').value.trim(); if(!raw) return; const lines = raw.split(/\r?\n/).map(s=>s.trim()).filter(Boolean); lines.forEach(l=> state.files.push({name:l,assignedTo:null})); renderFileList(); if(document.getElementById('autoAssign').checked) tryAutoAssign(); renderTree(); }
+
+function tryAutoAssign(){ const matchSectionCodes = document.getElementById('matchSectionCodes').checked; const matchKeywords = document.getElementById('matchKeywords').checked; const ci = document.getElementById('caseInsensitive').checked; state.files.forEach(f=>{ let name = ci?f.name.toLowerCase():f.name; let assigned = null; if(matchSectionCodes){ const candidates = collectAllNodeIds(state.tree.nodes); for(const id of candidates){ const idToMatch = ci? id.toLowerCase(): id; if(name.includes(idToMatch.replace(/\./g,'')) || name.includes(idToMatch.replace(/\./g,'_')) || name.includes(idToMatch)) { assigned = id; break } } } if(!assigned && matchKeywords){ for(const [nodeId, words] of Object.entries({ 'M3.3':['validation','method'],'M3.2':['manufacture','manufacturing','process'],'M2':['summary','overview'] } )){ for(const w of words){ if(name.includes(w)) { assigned = nodeId; break } } if(assigned) break } } if(assigned) f.assignedTo = assigned; }) applyAssignmentsToTree(); }
+
+function collectAllNodeIds(nodes){ let out = []; nodes.forEach(n=>{ if(n.id) out.push(n.id); if(n.children) out = out.concat(collectAllNodeIds(n.children)) }); return out }
+
+function generateFixList(){ applyAssignmentsToTree(); const missingNodes = []; function walk(nodes,path){ nodes.forEach(n=>{ const nodePath = (path? path + ' > ' : '') + (n.id || n.title); if(!n.assignedFiles || n.assignedFiles.length===0) missingNodes.push({id:n.id,title:n.title,path:nodePath}); if(n.children) walk(n.children,nodePath); }) } walk(state.tree.nodes,''); const out = document.getElementById('fixOutput'); if(missingNodes.length===0) { out.innerHTML=`<div class="notice">${t('allAssigned')}</div>`; return } const listHtml = missingNodes.map(m=>`<li><strong>${m.id||''}</strong> — ${m.title} <br/><em class="hint">${t('path')}: ${m.path}</em></li>`).join(''); out.innerHTML = `<div class="card small"><strong>${t('missingItems')} (${missingNodes.length}):</strong><ul>${listHtml}</ul><div class="hint">${t('fixTips')}</div></div>` }
+
+// i18n
+const locales = {
+  en: {
+    noFiles: 'No files yet.',
+    assigned: 'Assigned',
+    assign: 'Assign',
+    enterNodeId: 'Enter node ID to assign the file (e.g.: M3.2) or leave empty to unassign. You can see node IDs by clicking items in the tree.',
+    present: 'Present',
+    missing: 'Missing',
+    assignToNode: 'Assign from files',
+    assignedTo: 'assigned to',
+    chooseFilePrompt: 'Choose file number to assign to the node',
+    invalidChoice: 'Invalid choice',
+    nodes: 'Nodes',
+    missingItems: 'Missing items',
+    path: 'Path',
+    fixTips: 'Tip: Rename files to include codes (e.g.: M3_Analytical_validation.pdf) or assign manually.',
+    allAssigned: 'All nodes assigned — no obvious issues.'
+  },
+  ar: {
+    noFiles: 'لا توجد ملفات بعد.',
+    assigned: 'مُعيّن',
+    assign: 'تعيين',
+    enterNodeId: 'أدخل معرّف العقدة لتعيين الملف (مثال: M3.2) أو اتركه فارغاً للحذف. يمكنك رؤية المعرفات بالنقر على عناصر الشجرة.',
+    present: 'موجود',
+    missing: 'مفقود',
+    assignToNode: 'تعيين من الملفات',
+    assignedTo: 'مُعيّن إلى',
+    chooseFilePrompt: 'اختر رقم الملف لتعيينه إلى العقدة',
+    invalidChoice: 'اختيار غير صالح',
+    nodes: 'العقد',
+    missingItems: 'العناصر المفقودة',
+    path: 'المسار',
+    fixTips: 'نصيحة: أعد تسمية الملفات لتضمين الأكواد (مثال: M3_Analytical_validation.pdf) أو عيّن يدوياً.',
+    allAssigned: 'جميع العناصر مُعَيَّنة — لا توجد أخطاء ظاهرة.'
+  }
+}
+function t(k){ return (locales[state.lang] && locales[state.lang][k]) || locales['en'][k] }
+
+// Language switch
+function applyLanguage(){
+  state.lang = document.getElementById('langSelect').value;
+  document.getElementById('subtitle').textContent = state.lang==='ar' ? 'اختر المنطقة، أضف أسماء الملفات، واستعرض الشجرة الموصى بها. تعمل دون اتصال.' : 'Select region, add file names, and preview the recommended folder tree. Works fully offline.';
+  // flip direction for Arabic
+  document.body.dir = state.lang==='ar' ? 'rtl' : 'ltr';
+  renderFileList(); renderTree();
+}
+
+document.getElementById('langSelect').addEventListener('change',applyLanguage);
+
+// Simple client-side ZIP creation (no external libs) using JSZip-like minimal implementation via ZIP file format — creates folders and files minimal
+// This implementation creates a zip containing empty folders and a copy of the HTML as index.html
+
+function exportZipClient(){
+  // We will generate a zip with structure: <region>/...empty folders... and index.html (this page content)
+  const filename = 'ctd_simulator_package.zip';
+
+  // Build list of folders per region
+  const folders = {};
+  Object.keys(regionTemplates).forEach(r=>{
+    const nodes = regionTemplates[r].tree;
+    const list = [];
+    function walk(nodes,prefix){
+      nodes.forEach(n=>{ const path = prefix + (n.id||n.title) + '/'; list.push(path); if(n.children) walk(n.children,path) })
+    }
+    walk(nodes, r + '/');
+    folders[r] = list;
+  });
+
+  // Get current HTML (this page) to include
+  const pageHtml = document.documentElement.outerHTML;
+
+  // Use a very small ZIP writer (no compression - store only)
+  // Create central directory and local file headers
+  // Note: This is a minimal implementation and should work in modern browsers.
+
+  function str2buf(str){
+    const encoder = new TextEncoder(); return encoder.encode(str);
+  }
+
+  const files = [];
+  // add index.html
+  files.push({name: 'index.html', data: str2buf(pageHtml)});
+  // add folders as entries with names ending with '/'
+  Object.values(folders).forEach(list=>{ list.forEach(p=> files.push({name:p, data: new Uint8Array(0)})) });
+
+  // Build zip
+  let offset = 0;
+  const fileEntries = [];
+  const parts = [];
+
+  function writeUint32(v){ const b = new Uint8Array(4); const dv = new DataView(b.buffer); dv.setUint32(0,v, true); return b }
+  function writeUint16(v){ const b = new Uint8Array(2); const dv = new DataView(b.buffer); dv.setUint16(0,v, true); return b }
+
+  files.forEach(f=>{
+    const nameBuf = str2buf(f.name);
+    const localHeader = new Uint8Array(30 + nameBuf.length);
+    const dv = new DataView(localHeader.buffer);
+    // local file header signature
+    dv.setUint32(0, 0x04034b50, true);
+    dv.setUint16(4, 20, true); // version needed
+    dv.setUint16(6, 0, true); // flags
+    dv.setUint16(8, 0, true); // compression (0=store)
+    dv.setUint16(10, 0, true); // mod time
+    dv.setUint16(12, 0, true); // mod date
+    dv.setUint32(14, 0, true); // crc32 placeholder
+    dv.setUint32(18, f.data.length, true); // compressed size
+    dv.setUint32(22, f.data.length, true); // uncompressed size
+    dv.setUint16(26, nameBuf.length, true);
+    dv.setUint16(28, 0, true);
+    localHeader.set(nameBuf,30);
+    parts.push(localHeader);
+    parts.push(f.data);
+
+    fileEntries.push({nameBuf,crc32:0,size:f.data.length, offset});
+    offset += localHeader.length + f.data.length;
+  });
+
+  const centralParts = [];
+  fileEntries.forEach(entry=>{
+    const ch = new Uint8Array(46 + entry.nameBuf.length);
+    const dv = new DataView(ch.buffer);
+    dv.setUint32(0, 0x02014b50, true);
+    dv.setUint16(4, 0x14, true);
+    dv.setUint16(6, 0, true);
+    dv.setUint16(8, 0, true);
+    dv.setUint16(10, 0, true);
+    dv.setUint16(12, 0, true);
+    dv.setUint32(16, 0, true);
+    dv.setUint32(20, entry.size, true);
+    dv.setUint32(24, entry.size, true);
+    dv.setUint16(28, entry.nameBuf.length, true);
+    dv.setUint16(30, 0, true);
+    dv.setUint16(32, 0, true);
+    dv.setUint16(34, 0, true);
+    dv.setUint32(36, entry.offset, true);
+    ch.set(entry.nameBuf,46);
+    centralParts.push(ch);
+  });
+
+  const centralSize = centralParts.reduce((a,b)=>a+b.length,0);
+  const centralOffset = offset;
+  const cd = new Uint8Array(22);
+  const dvcd = new DataView(cd.buffer);
+  dvcd.setUint32(0, 0x06054b50, true);
+  dvcd.setUint16(4, 0, true);
+  dvcd.setUint16(6, 0, true);
+  dvcd.setUint16(8, fileEntries.length, true);
+  dvcd.setUint16(10, fileEntries.length, true);
+  dvcd.setUint32(12, centralSize, true);
+  dvcd.setUint32(16, centralOffset, true);
+  dvcd.setUint16(20, 0, true);
+
+  const blobParts = parts.concat(centralParts).concat([cd]);
+  const finalBlob = new Blob(blobParts, {type: 'application/zip'});
+  const url = URL.createObjectURL(finalBlob);
+  const a = document.createElement('a'); a.href = url; a.download = filename; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
+
+// Bind events
+window.addEventListener('DOMContentLoaded',()=>{
+  document.getElementById('regionSelect').addEventListener('change',e=>{ state.region = e.target.value; state.tree = buildTreeForRegion(state.region); applyAssignmentsToTree(); renderTree(); });
+  document.getElementById('parseList').addEventListener('click',parsePastedList);
+  document.getElementById('clearList').addEventListener('click',()=>{ state.files=[]; renderFileList(); renderTree(); document.getElementById('pasteArea').value=''; document.getElementById('fixOutput').innerHTML=''; });
+  document.getElementById('generateFix').addEventListener('click',generateFixList);
+  document.getElementById('exportJson').addEventListener('click',()=>{ const data = {meta: state.tree.meta, nodes: state.tree.nodes, files: state.files}; const blob = new Blob([JSON.stringify(data,null,2)],{type:'application/json'}); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href=url; a.download='ctd-tree-'+state.region+'.json'; a.click(); URL.revokeObjectURL(url);
+  });
+  document.getElementById('exportZip').addEventListener('click',exportZipClient);
+
+  // drag and drop
+  const dz = document.getElementById('dropZone'); 
+  dz.addEventListener('dragover',e=>{ e.preventDefault(); dz.style.borderColor='#c7e0ff'; });
+  dz.addEventListener('dragleave',e=>{ dz.style.borderColor=''; });
+  dz.addEventListener('drop',e=>{ e.preventDefault(); dz.style.borderColor=''; const files = Array.from(e.dataTransfer.files||[]); files.forEach(f=> state.files.push({name:f.name,size:f.size,assignedTo:null})); renderFileList(); if(document.getElementById('autoAssign').checked) tryAutoAssign(); state.tree = state.tree || buildTreeForRegion(state.region); applyAssignmentsToTree(); renderTree(); });
+
+  // initial tree and language
+  state.tree = buildTreeForRegion(state.region);
+  applyLanguage();
+  renderTree();
+});
+
+</script>
+</body>
+</html>
